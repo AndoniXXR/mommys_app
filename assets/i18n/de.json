@@ -1,0 +1,18 @@
+{
+  "settings_title": "Einstellungen",
+  "general": "Allgemein",
+  "language": "Sprache",
+  "select_language": "Sprache auswählen",
+  "cancel": "Abbrechen",
+  "added_to_saved_searches": "Zu gespeicherten Suchen hinzugefügt",
+  "added_to_blacklist": "Zur Blacklist hinzugefügt",
+  "tag_already_blacklisted": "Tag ist bereits auf der Blacklist",
+  "now_following_tag": "Du folgst jetzt dem Tag",
+  "unfollowed_tag": "Tag nicht mehr gefolgt",
+  "download": "Herunterladen",
+  "select_all": "Alle auswählen",
+  "downloading": "Wird heruntergeladen",
+  "posts_downloaded": "Posts heruntergeladen",
+  "download_error": "Download-Fehler",
+  "clear": "Löschen"
+}

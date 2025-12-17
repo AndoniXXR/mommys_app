@@ -1,0 +1,18 @@
+{
+  "settings_title": "Paramètres",
+  "general": "Général",
+  "language": "Langue",
+  "select_language": "Choisir la langue",
+  "cancel": "Annuler",
+  "added_to_saved_searches": "Ajouté aux recherches enregistrées",
+  "added_to_blacklist": "Ajouté à la liste noire",
+  "tag_already_blacklisted": "Le tag est déjà dans la liste noire",
+  "now_following_tag": "Vous suivez maintenant le tag",
+  "unfollowed_tag": "Vous ne suivez plus le tag",
+  "download": "Télécharger",
+  "select_all": "Tout sélect.",
+  "downloading": "Téléchargement",
+  "posts_downloaded": "posts téléchargés",
+  "download_error": "Erreur de téléchargement",
+  "clear": "Effacer"
+}
