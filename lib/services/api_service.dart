@@ -1,3 +1,23 @@
+/// ===========================================================================
+/// API SERVICE - e621/e926 API Communication Layer
+/// ===========================================================================
+/// 
+/// This service handles all HTTP communication with the e621 and e926 APIs.
+/// It provides methods for:
+/// 
+/// - Fetching posts with pagination and tag filtering
+/// - Wiki page retrieval
+/// - Tag autocomplete suggestions
+/// - User favorites and voting
+/// - Pool information
+/// - Comments and user profiles
+/// 
+/// The service automatically switches between e621 (18+) and e926 (safe)
+/// based on user preferences, and handles authentication when logged in.
+/// 
+/// API Documentation: See e621-api-documentation.md in project root
+/// ===========================================================================
+
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -5,11 +25,27 @@ import '../models/post.dart';
 import '../models/wiki_page.dart';
 import '../models/comment.dart';
 
+/// Service class for all e621/e926 API interactions
 class ApiService {
+  // ===========================================================================
+  // API CONFIGURATION
+  // ===========================================================================
+  
+  /// Base URL for e621 (NSFW content allowed)
   static const String _e621Url = 'https://e621.net';
+  
+  /// Base URL for e926 (SFW content only)
   static const String _e926Url = 'https://e926.net';
+  
+  /// User-Agent header required by e621 API (must identify your app)
   static const String _userAgent = 'App621/0.0.1 (by Loona on e621)';
 
+  // ===========================================================================
+  // PRIVATE HELPER METHODS
+  // ===========================================================================
+
+  /// Get the appropriate base URL based on user's age verification setting
+  /// Returns e926 (safe) if user is not 18+, otherwise returns selected host
   Future<String> _getBaseUrl() async {
     final prefs = await SharedPreferences.getInstance();
     final is18Plus = prefs.getBool('is_18_plus') ?? false;
@@ -19,6 +55,8 @@ class ApiService {
     return prefs.getString('selected_host') ?? _e621Url;
   }
 
+  /// Build HTTP headers including User-Agent and optional Basic Auth
+  /// If user is logged in, adds Authorization header with API key
   Future<Map<String, String>> _getHeaders() async {
     final prefs = await SharedPreferences.getInstance();
     final username = prefs.getString('username');
@@ -26,6 +64,7 @@ class ApiService {
     
     final headers = {'User-Agent': _userAgent};
     
+    // Add Basic Auth if credentials are available
     if (username != null && apiKey != null && username.isNotEmpty && apiKey.isNotEmpty) {
       String basicAuth = 'Basic ${base64Encode(utf8.encode('$username:$apiKey'))}';
       headers['Authorization'] = basicAuth;
@@ -34,6 +73,17 @@ class ApiService {
     return headers;
   }
 
+  // ===========================================================================
+  // POST FETCHING METHODS
+  // ===========================================================================
+
+  /// Fetch a list of posts from the API
+  /// 
+  /// [page] - Page number for pagination (1-indexed)
+  /// [tags] - Space-separated tag query (e.g., "cat fluffy order:score")
+  /// [limit] - Maximum posts per page (max 320)
+  /// 
+  /// Returns list of Post objects or throws on error
   Future<List<Post>> fetchPosts({int page = 1, String tags = '', int limit = 25}) async {
     final queryParameters = {
       'limit': limit.toString(),
@@ -58,6 +108,14 @@ class ApiService {
     }
   }
 
+  // ===========================================================================
+  // WIKI METHODS
+  // ===========================================================================
+
+  /// Fetch a wiki page by title
+  /// 
+  /// [title] - The wiki page title to search for
+  /// Returns WikiPage object or null if not found
   Future<WikiPage?> fetchWikiPage(String title) async {
     final baseUrl = await _getBaseUrl();
     final uri = Uri.parse('$baseUrl/wiki_pages.json?search[title]=$title');
@@ -76,6 +134,14 @@ class ApiService {
     }
   }
 
+  // ===========================================================================
+  // TAG AUTOCOMPLETE
+  // ===========================================================================
+
+  /// Fetch tag suggestions for autocomplete
+  /// 
+  /// [query] - Partial tag name to search for
+  /// Returns list of matching tag names
   Future<List<String>> fetchTags(String query) async {
     if (query.isEmpty) return [];
     

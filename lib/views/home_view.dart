@@ -1,3 +1,21 @@
+/// ===========================================================================
+/// HOME VIEW - Main Screen of the Application
+/// ===========================================================================
+/// 
+/// This is the main screen of the app, displaying a paginated grid of posts
+/// from e621/e926 API. Features include:
+/// 
+/// - Infinite scroll with page-based navigation
+/// - Tag search with autocomplete suggestions
+/// - Search history and saved searches
+/// - Filter options (rating, score, etc.)
+/// - Selection mode for bulk downloads
+/// - Quick access to user profile, settings, and other features
+/// 
+/// The view uses PageView for horizontal page swiping and includes
+/// a collapsible bottom navigation bar for page controls.
+/// ===========================================================================
+
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'dart:io';
@@ -36,8 +54,12 @@ import 'donate/donate_view.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../main.dart'; // Access languageProvider
 
+/// Main home screen widget that displays the post grid and navigation
 class HomeView extends StatefulWidget {
+  /// Optional search query to apply on load
   final String? activeSearch;
+  
+  /// Optional initial text for the search input field
   final String? initialInput;
   
   const HomeView({super.key, this.activeSearch, this.initialInput});
@@ -47,31 +69,74 @@ class HomeView extends StatefulWidget {
 }
 
 class _HomeViewState extends State<HomeView> {
+  // ===========================================================================
+  // CONTROLLERS & FOCUS NODES
+  // ===========================================================================
+  
+  /// Controller for the search text input field
   final TextEditingController _searchController = TextEditingController();
+  
+  /// Controller for horizontal page swiping between result pages
   final PageController _pageController = PageController();
+  
+  /// Focus node for search field to control keyboard and suggestions
   final FocusNode _searchFocusNode = FocusNode();
   
+  // ===========================================================================
+  // STATE VARIABLES
+  // ===========================================================================
+  
+  /// Current active search query (tags being searched)
   String _currentSearch = "";
+  
+  /// Last text entered in search field (for autocomplete)
   String _lastInputText = "";
+  
+  /// Current page number in pagination
   int _currentPage = 1;
+  
+  /// Whether the bottom navigation bar is visible
   bool _isBottomBarVisible = true;
+  
+  /// Timer for auto-showing bottom bar after scroll stops
   Timer? _showTimer;
+  
+  /// Service for managing search filters (rating, score, etc.)
   final FilterService _filterService = FilterService();
+  
+  /// Counter to force grid refresh when needed
   int _refreshId = 0;
+  
+  /// Current logged-in username (null if not logged in)
   String? _username;
   
-  // Autocomplete optimization
+  // ===========================================================================
+  // AUTOCOMPLETE OPTIMIZATION
+  // ===========================================================================
+  
+  /// Debounce timer for API calls while typing
   Timer? _debounceTimer;
+  
+  /// Cache for tag suggestions to reduce API calls
   final Map<String, List<String>> _suggestionCache = {};
   
-  // Selection mode
+  // ===========================================================================
+  // SELECTION MODE (Bulk Downloads)
+  // ===========================================================================
+  
+  /// Whether multi-select mode is active
   bool _isSelectionMode = false;
+  
+  /// Set of currently selected post IDs
   final Set<int> _selectedPostIds = {};
+  
+  /// Map of all loaded posts (for accessing selected posts data)
   final Map<int, Post> _allLoadedPosts = {};
 
   @override
   void initState() {
     super.initState();
+    // Initialize search with provided values or defaults
     _currentSearch = widget.activeSearch ?? "";
     _searchController.text = widget.initialInput ?? _currentSearch;
     _lastInputText = _searchController.text;
@@ -80,6 +145,7 @@ class _HomeViewState extends State<HomeView> {
     _loadLastSearch();
   }
 
+  /// Load the last search query if the setting is enabled
   Future<void> _loadLastSearch() async {
     // If last search on app open is enabled and no active search provided
     if (searchTagsService.lastSearchOnAppOpen && 
@@ -94,6 +160,7 @@ class _HomeViewState extends State<HomeView> {
     }
   }
 
+  /// Load the current logged-in user from preferences
   Future<void> _loadUser() async {
     final prefs = await SharedPreferences.getInstance();
     setState(() {

@@ -1,3 +1,25 @@
+/// ===========================================================================
+/// SINGLE POST VIEW - Individual Post Display Screen
+/// ===========================================================================
+/// 
+/// This view displays a single post with all its details including:
+/// 
+/// - Media display (image/video/animation with fullscreen support)
+/// - Video player with controls (supports WebM/VP9 via fvp)
+/// - Tag display organized by category with tap actions
+/// - Post information (score, favorites, rating, sources)
+/// - Relationships section (parent posts, children, pools)
+/// - Action buttons (favorite, vote, download, share)
+/// - Comment section navigation
+/// 
+/// The view handles different media types:
+/// - Images: Displayed with zoom/pan and fullscreen
+/// - Videos (MP4/WebM): Played with Chewie controller
+/// - Animations (GIF): Displayed as images
+/// 
+/// Tag interactions include: search, add to search, save, blacklist, wiki
+/// ===========================================================================
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
@@ -16,11 +38,21 @@ import '../services/tag_follow_service.dart';
 import '../services/search_tags_service.dart';
 import '../services/api_service.dart';
 
+/// Widget for displaying a single post with all its details and interactions
 class SinglePostView extends StatefulWidget {
+  /// The post data to display
   final Post post;
+  
+  /// Current search query (used for tag menu options)
   final String currentSearch;
+  
+  /// Callback when user wants to update the search query
   final Function(String)? onSearchUpdated;
+  
+  /// Callback when user wants to start a new direct search
   final Function(String)? onDirectSearch;
+  
+  /// Callback when user wants to navigate to a related post
   final Function(int)? onNavigateToPost;
 
   const SinglePostView({
@@ -37,21 +69,40 @@ class SinglePostView extends StatefulWidget {
 }
 
 class _SinglePostViewState extends State<SinglePostView> {
+  // ===========================================================================
+  // VIDEO PLAYER STATE
+  // ===========================================================================
+  
+  /// Controller for the underlying video player
   VideoPlayerController? _videoPlayerController;
+  
+  /// Controller for the Chewie video player UI
   ChewieController? _chewieController;
+  
+  /// Whether the video has been successfully initialized
   bool _isVideoInitialized = false;
+  
+  /// Whether there was an error loading the video
   bool _videoError = false;
+  
+  /// Error message if video failed to load
   String? _videoErrorMessage;
+  
+  /// Currently displayed image URL (for quality switching)
   String? _currentImageUrl;
 
   @override
   void initState() {
     super.initState();
+    // Initialize video player if post is a video type
     if (['webm', 'mp4'].contains(widget.post.file.ext)) {
       _initializeVideoPlayer();
     }
   }
 
+  /// Initialize the video player with the appropriate URL and settings
+  /// 
+  /// Uses fvp backend (registered in main.dart) for WebM/VP9 support
   Future<void> _initializeVideoPlayer() async {
     String? url = _selectVideoUrl();
     
@@ -73,7 +124,7 @@ class _SinglePostViewState extends State<SinglePostView> {
         httpHeaders: {'User-Agent': 'App621/0.0.1 (by Loona on e621)'},
       );
       
-      // Add error listener
+      // Add error listener for video playback issues
       _videoPlayerController!.addListener(() {
         if (_videoPlayerController!.value.hasError && !_videoError) {
           if (mounted) {
@@ -87,16 +138,17 @@ class _SinglePostViewState extends State<SinglePostView> {
       
       await _videoPlayerController!.initialize();
       
-      // Set volume - default to full volume, mute only if setting is enabled
+      // Set volume based on user preference (mute setting)
       final shouldMute = postViewService.muteVideos;
       await _videoPlayerController!.setVolume(shouldMute ? 0.0 : 1.0);
       
+      // Configure Chewie controller with playback options
       _chewieController = ChewieController(
         videoPlayerController: _videoPlayerController!,
-        autoPlay: true,
-        looping: true,
-        allowMuting: true,
-        allowFullScreen: true,
+        autoPlay: true,           // Auto-start playback
+        looping: true,            // Loop video continuously
+        allowMuting: true,        // Show mute button
+        allowFullScreen: true,    // Allow fullscreen mode
         allowPlaybackSpeedChanging: true,
         playbackSpeeds: const [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0],
         errorBuilder: (context, errorMessage) {

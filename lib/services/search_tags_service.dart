@@ -1,29 +1,72 @@
+/// ===========================================================================
+/// SEARCH TAGS SERVICE - Search History & Saved Searches Management
+/// ===========================================================================
+/// 
+/// This service manages all search-related features including:
+/// 
+/// - Search history: Automatically saved recent searches
+/// - Saved searches: User-managed bookmarked search queries
+/// - Search settings: Preferences for history, suggestions, etc.
+/// - Query modifiers: Auto-applied filters based on settings
+/// 
+/// Uses SharedPreferences for persistence and ChangeNotifier for reactivity.
+/// Implemented as a singleton for global access throughout the app.
+/// ===========================================================================
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 
+/// Service for managing search history, saved searches, and search settings
+/// Singleton pattern - use SearchTagsService() to get the instance
 class SearchTagsService extends ChangeNotifier {
+  // Singleton implementation
   static final SearchTagsService _instance = SearchTagsService._internal();
   factory SearchTagsService() => _instance;
   SearchTagsService._internal();
 
-  // Settings with defaults
+  // ===========================================================================
+  // SETTINGS WITH DEFAULTS
+  // ===========================================================================
+  
+  /// Whether to save search queries to history automatically
   bool _searchHistoryEnabled = true;
+  
+  /// Whether to show tag autocomplete suggestions while typing
   bool _searchSuggestionsEnabled = true;
+  
+  /// Whether to open search results in a new window/tab
   bool _continueSearchInNewWindow = true;
+  
+  /// Whether to restore last search when app opens
   bool _lastSearchOnAppOpen = true;
+  
+  /// Whether to open tag details in a new task/window
   bool _openTagsInNewTask = true;
+  
+  /// Whether to sort favorites by date (newest first)
   bool _organizeFavoritesByDate = true;
+  
+  /// Whether to sort tag results by most recent posts
   bool _showRecentTagsFirst = false;
+  
+  /// Whether to include Flash/SWF posts in results
   bool _includeFlashPosts = false;
 
-  // Search history storage
+  // ===========================================================================
+  // STORAGE
+  // ===========================================================================
+  
+  /// List of recent search queries (most recent first)
   List<String> _searchHistory = [];
 
-  // Saved searches (user-managed)
+  /// List of user-saved search queries
   List<SavedSearch> _savedSearches = [];
 
-  // Getters
+  // ===========================================================================
+  // GETTERS
+  // ===========================================================================
+  
   bool get searchHistoryEnabled => _searchHistoryEnabled;
   bool get searchSuggestionsEnabled => _searchSuggestionsEnabled;
   bool get continueSearchInNewWindow => _continueSearchInNewWindow;
@@ -32,18 +75,23 @@ class SearchTagsService extends ChangeNotifier {
   bool get organizeFavoritesByDate => _organizeFavoritesByDate;
   bool get showRecentTagsFirst => _showRecentTagsFirst;
   bool get includeFlashPosts => _includeFlashPosts;
+  
+  /// Returns unmodifiable copy of search history
   List<String> get searchHistory => List.unmodifiable(_searchHistory);
+  
+  /// Returns unmodifiable copy of saved searches
   List<SavedSearch> get savedSearches => List.unmodifiable(_savedSearches);
   
+  /// The most recent search query performed
   String? _lastSearch;
   String? get lastSearch => _lastSearch;
 
-  /// Initialize the service
+  /// Initialize the service by loading saved settings
   Future<void> init() async {
     await _loadSettings();
   }
 
-  /// Load settings from SharedPreferences
+  /// Load all settings from SharedPreferences
   Future<void> _loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
     _searchHistoryEnabled = prefs.getBool('search_history_enabled') ?? true;

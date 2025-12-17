@@ -1,44 +1,122 @@
+/// ===========================================================================
+/// PRIVACY SERVICE - Security & Privacy Features Management
+/// ===========================================================================
+/// 
+/// This service manages all privacy and security features including:
+/// 
+/// SECURITY:
+/// - PIN lock on app launch
+/// - Biometric authentication (fingerprint/face)
+/// - Auto-lock when app goes to background
+/// - Instant lock when leaving app
+/// 
+/// PRIVACY:
+/// - Hide app in task switcher (blank preview)
+/// - App disguise feature
+/// - Screen capture protection
+/// 
+/// ANALYTICS & CRASH REPORTS:
+/// - Crash reporting configuration
+/// - Analytics data sharing settings
+/// - Data anonymization options
+/// 
+/// Uses ChangeNotifier for reactive UI updates.
+/// ===========================================================================
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:screen_protector/screen_protector.dart';
 
+/// Service for managing app privacy, security, and lock features
+/// Singleton pattern - use PrivacyService() to get the instance
 class PrivacyService extends ChangeNotifier {
+  // Singleton implementation
   static final PrivacyService _instance = PrivacyService._internal();
   factory PrivacyService() => _instance;
   PrivacyService._internal();
 
+  /// Local authentication service for biometrics
   final LocalAuthentication _localAuth = LocalAuthentication();
 
-  // Privacy settings state
+  // ===========================================================================
+  // PRIVACY SETTINGS
+  // ===========================================================================
+  
+  /// Hide app preview in task switcher (shows blank)
   bool _hideInTaskSwitcher = false;
+  
+  /// Disguise the app as something else
   bool _disguiseApp = false;
+  
+  /// Start app in saved searches instead of main grid
   bool _startInSavedSearches = false;
+  
+  /// Require PIN on every app launch
   bool _pinOnLaunch = false;
+  
+  /// Allow biometric authentication (fingerprint/face)
   bool _enableBiometrics = false;
+  
+  /// Lock immediately when leaving app
   bool _instantAutoLock = false;
+  
+  /// Lock when app goes to background
   bool _backgroundAutoLock = false;
 
-  // Crash Reports settings
+  // ===========================================================================
+  // CRASH REPORTS SETTINGS
+  // ===========================================================================
+  
+  /// Enable crash report collection
   bool _crashReportsEnabled = false;
+  
+  /// Include logs in crash reports
   bool _includeLogs = true;
+  
+  /// Include device info in crash reports
   bool _includeDeviceInfo = true;
+  
+  /// Include screenshots in crash reports
   bool _includeScreenshots = false;
+  
+  /// Automatically send crash reports without prompting
   bool _autoSendCrashReports = false;
 
-  // Analytics settings
+  // ===========================================================================
+  // ANALYTICS SETTINGS
+  // ===========================================================================
+  
+  /// Enable analytics data collection
   bool _analyticsEnabled = false;
+  
+  /// Share app usage data
   bool _shareUsageData = false;
+  
+  /// Share search queries (anonymized)
   bool _shareSearchQueries = false;
+  
+  /// Share performance metrics
   bool _sharePerformanceData = true;
+  
+  /// Anonymize all collected data
   bool _anonymizeData = true;
 
-  // Lock state
+  // ===========================================================================
+  // LOCK STATE
+  // ===========================================================================
+  
+  /// Whether the app is currently locked
   bool _isLocked = false;
+  
+  /// Whether the app is currently in background
   bool _isInBackground = false;
 
-  // Getters
+  // ===========================================================================
+  // GETTERS
+  // ===========================================================================
+  
   bool get hideInTaskSwitcher => _hideInTaskSwitcher;
   bool get disguiseApp => _disguiseApp;
   bool get startInSavedSearches => _startInSavedSearches;

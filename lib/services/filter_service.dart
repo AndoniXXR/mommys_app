@@ -1,23 +1,63 @@
+/// ===========================================================================
+/// FILTER SERVICE - Post Filtering & Sorting Management
+/// ===========================================================================
+/// 
+/// This service manages the post filtering system, allowing users to:
+/// 
+/// - Filter by rating (Explicit, Questionable, Safe)
+/// - Filter by post type (Images, Videos, GIFs, All)
+/// - Sort results (Newest, Oldest, Score, Favorites)
+/// 
+/// Filters are converted to e621 API query syntax and appended to searches.
+/// Settings are persisted via SharedPreferences.
+/// ===========================================================================
+
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Service for managing post filters and sort order
+/// Singleton pattern - use FilterService() to get the instance
 class FilterService {
+  // Singleton implementation
   static final FilterService _instance = FilterService._internal();
   factory FilterService() => _instance;
   FilterService._internal();
 
-  // Ratings
+  // ===========================================================================
+  // RATING FILTERS
+  // ===========================================================================
+  
+  /// Show posts rated 'e' (explicit/adult content)
   bool showExplicit = true;
+  
+  /// Show posts rated 'q' (questionable content)
   bool showQuestionable = true;
+  
+  /// Show posts rated 's' (safe for work)
   bool showSafe = true;
 
-  // Type
-  // 0: All, 1: Images, 2: Videos, 3: Gifs
+  // ===========================================================================
+  // POST TYPE FILTER
+  // ===========================================================================
+  
+  /// Post type filter:
+  /// 0 = All types
+  /// 1 = Images only (jpg, png)
+  /// 2 = Videos only (webm, mp4)
+  /// 3 = GIFs only (animated)
   int postType = 0;
 
-  // Sort
-  // 0: Newest, 1: Oldest, 2: Score, 3: Favorites
+  // ===========================================================================
+  // SORT ORDER
+  // ===========================================================================
+  
+  /// Sort order for results:
+  /// 0 = Newest first (default)
+  /// 1 = Oldest first
+  /// 2 = Highest score first
+  /// 3 = Most favorites first
   int sortOrder = 0;
 
+  /// Load filter settings from SharedPreferences
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     showExplicit = prefs.getBool('filter_explicit') ?? true;
@@ -27,6 +67,7 @@ class FilterService {
     sortOrder = prefs.getInt('filter_sort') ?? 0;
   }
 
+  /// Save filter settings to SharedPreferences
   Future<void> save() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('filter_explicit', showExplicit);
@@ -36,17 +77,19 @@ class FilterService {
     await prefs.setInt('filter_sort', sortOrder);
   }
 
+  /// Build the filter query string for the e621 API
+  /// Returns space-separated filter tags to append to search
   String getFilterString() {
     List<String> parts = [];
 
-    // Ratings
+    // Rating exclusions (exclude if unchecked)
     // If all are checked, no filter needed (usually).
     // If some are unchecked, we exclude them.
     if (!showExplicit) parts.add('-rating:explicit');
     if (!showQuestionable) parts.add('-rating:questionable');
     if (!showSafe) parts.add('-rating:safe');
 
-    // Type
+    // Type filter
     switch (postType) {
       case 1: // Only Images (No animations)
         parts.add('-type:webm');

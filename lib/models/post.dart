@@ -1,16 +1,59 @@
+/// ===========================================================================
+/// POST MODEL - Data Models for e621/e926 Posts
+/// ===========================================================================
+/// 
+/// This file contains all the data models used to represent posts from the
+/// e621/e926 API. The main Post class contains nested classes for:
+/// 
+/// - PostScore: Vote counts (up, down, total)
+/// - PostFile: Original file info (URL, dimensions, size, extension)
+/// - PostPreview: Thumbnail image info
+/// - PostSample: Sample/preview image for larger posts
+/// - PostTags: Tag categories (artist, character, copyright, species, etc.)
+/// - PostRelationships: Parent/child post relationships
+/// 
+/// All models include fromJson() and toJson() methods for serialization.
+/// ===========================================================================
+
+/// Represents a single post from the e621/e926 API
 class Post {
+  /// Unique post identifier
   final int id;
+  
+  /// Post description/notes (may contain DText formatting)
   final String? description;
+  
+  /// Content rating: 's' (safe), 'q' (questionable), 'e' (explicit)
   final String rating;
+  
+  /// Number of users who favorited this post
   final int favCount;
+  
+  /// Vote score information
   final PostScore score;
+  
+  /// Original file information
   final PostFile file;
+  
+  /// Thumbnail preview information
   final PostPreview preview;
+  
+  /// Sample image for large files
   final PostSample sample;
+  
+  /// All tags organized by category
   final PostTags tags;
+  
+  /// Source URLs for the content
   final List<String> sources;
+  
+  /// Whether the current user has favorited this post
   final bool isFavorited;
+  
+  /// Parent/child post relationships
   final PostRelationships relationships;
+  
+  /// List of pool IDs this post belongs to
   final List<int> pools;
 
   Post({
@@ -29,6 +72,7 @@ class Post {
     required this.pools,
   });
 
+  /// Create a Post from JSON API response
   factory Post.fromJson(Map<String, dynamic> json) {
     return Post(
       id: json['id'],
@@ -47,6 +91,7 @@ class Post {
     );
   }
 
+  /// Convert Post to JSON for storage/transmission
   Map<String, dynamic> toJson() {
     return {
       'id': id,
@@ -66,9 +111,15 @@ class Post {
   }
 }
 
+/// Vote score information for a post
 class PostScore {
+  /// Number of upvotes
   final int up;
+  
+  /// Number of downvotes
   final int down;
+  
+  /// Net score (up - down)
   final int total;
 
   PostScore({
