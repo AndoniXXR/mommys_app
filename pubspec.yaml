@@ -56,6 +56,8 @@ dependencies:
   screen_protector: ^1.4.11
   file_picker: ^8.1.7
   wakelock_plus: ^1.2.8
+  # Optimized image caching with disk cache
+  cached_network_image: ^3.4.1
 
 dev_dependencies:
   flutter_test:

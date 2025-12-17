@@ -77,7 +77,12 @@ class _HomeViewState extends State<HomeView> {
   final TextEditingController _searchController = TextEditingController();
   
   /// Controller for horizontal page swiping between result pages
-  final PageController _pageController = PageController();
+  /// keepPage: true mantiene la posición cuando se reconstruye
+  /// viewportFraction: 1.0 ocupa toda la pantalla pero permite pre-renderizar
+  final PageController _pageController = PageController(
+    keepPage: true,
+    viewportFraction: 1.0,
+  );
   
   /// Focus node for search field to control keyboard and suggestions
   final FocusNode _searchFocusNode = FocusNode();
@@ -97,6 +102,9 @@ class _HomeViewState extends State<HomeView> {
   
   /// Whether the bottom navigation bar is visible
   bool _isBottomBarVisible = true;
+  
+  /// Whether the search field has text (for showing clear button)
+  bool _hasSearchText = false;
   
   /// Timer for auto-showing bottom bar after scroll stops
   Timer? _showTimer;
@@ -120,6 +128,12 @@ class _HomeViewState extends State<HomeView> {
   /// Cache for tag suggestions to reduce API calls
   final Map<String, List<String>> _suggestionCache = {};
   
+  /// Pending request tracker to cancel outdated requests
+  int _pendingRequestId = 0;
+  
+  /// Last query that triggered an API call
+  String _lastApiQuery = '';
+  
   // ===========================================================================
   // SELECTION MODE (Bulk Downloads)
   // ===========================================================================
@@ -140,9 +154,24 @@ class _HomeViewState extends State<HomeView> {
     _currentSearch = widget.activeSearch ?? "";
     _searchController.text = widget.initialInput ?? _currentSearch;
     _lastInputText = _searchController.text;
+    _hasSearchText = _searchController.text.isNotEmpty;
+    
+    // Listener para detectar cambios en el texto (desde teclado, historial, tags, etc.)
+    _searchController.addListener(_onSearchTextChanged);
+    
     _loadFilters();
     _loadUser();
     _loadLastSearch();
+  }
+  
+  /// Callback para cuando el texto del buscador cambia
+  void _onSearchTextChanged() {
+    final hasText = _searchController.text.isNotEmpty;
+    if (_hasSearchText != hasText) {
+      setState(() {
+        _hasSearchText = hasText;
+      });
+    }
   }
 
   /// Load the last search query if the setting is enabled
@@ -175,6 +204,7 @@ class _HomeViewState extends State<HomeView> {
 
   @override
   void dispose() {
+    _searchController.removeListener(_onSearchTextChanged);
     _pageController.dispose();
     _searchController.dispose();
     _searchFocusNode.dispose();
@@ -1255,6 +1285,21 @@ class _HomeViewState extends State<HomeView> {
     _filterService.save();
     setState(() {}); // Rebuild HomeView to update PostGridPage
   }
+  
+  /// Debounced fetch for background tag updates
+  void _debouncedFetchTags(String query) {
+    if (_suggestionCache.containsKey(query)) return;
+    if (_lastApiQuery == query) return; // Already fetching this
+    
+    _lastApiQuery = query;
+    
+    // Fire and forget - don't await
+    ApiService().fetchTags(query).then((tags) {
+      if (tags.isNotEmpty) {
+        _suggestionCache[query] = tags;
+      }
+    }).catchError((_) {});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1268,9 +1313,9 @@ class _HomeViewState extends State<HomeView> {
               optionsBuilder: (TextEditingValue textEditingValue) async {
                 final text = textEditingValue.text;
                 
-                // Si está vacío, mostrar historial de búsquedas
+                // Si está vacío, mostrar historial de búsquedas (instantáneo)
                 if (text.isEmpty) {
-                  final history = searchTagsService.searchHistory.take(20).toList();
+                  final history = searchTagsService.searchHistory.take(15).toList();
                   if (history.isEmpty) {
                     return const Iterable<Map<String, dynamic>>.empty();
                   }
@@ -1278,32 +1323,66 @@ class _HomeViewState extends State<HomeView> {
                 }
                 
                 final parts = text.split(' ');
-                final lastPart = parts.last;
+                final lastPart = parts.last.toLowerCase().trim();
                 
+                // Espacio al final o vacío = no mostrar nada
                 if (lastPart.isEmpty) {
-                  // Mostrar historial filtrado por lo que ya escribió
-                  final history = searchTagsService.searchHistory
-                      .where((h) => h.toLowerCase().contains(text.toLowerCase()))
-                      .take(10)
-                      .toList();
-                  return history.map((h) => {'type': 'history', 'value': h}).toList();
+                  return const Iterable<Map<String, dynamic>>.empty();
                 }
                 
-                // Verificar caché primero
+                // 1. CACHÉ EXACTO - Retorno instantáneo
                 if (_suggestionCache.containsKey(lastPart)) {
                   return _suggestionCache[lastPart]!
+                      .take(8)
                       .map((t) => {'type': 'tag', 'value': t})
                       .toList();
                 }
                 
-                // Buscar sugerencias de la API inmediatamente
-                try {
-                  final tags = await ApiService().fetchTags(lastPart);
-                  _suggestionCache[lastPart] = tags;
-                  return tags.map((t) => {'type': 'tag', 'value': t}).toList();
-                } catch (e) {
-                  return const Iterable<Map<String, dynamic>>.empty();
+                // 2. FILTRAR DESDE CACHÉ DE PREFIJO - Retorno instantáneo
+                List<String>? cachedResults;
+                for (int i = lastPart.length - 1; i >= 1; i--) {
+                  final prefix = lastPart.substring(0, i);
+                  if (_suggestionCache.containsKey(prefix)) {
+                    cachedResults = _suggestionCache[prefix]!
+                        .where((t) => t.toLowerCase().startsWith(lastPart))
+                        .take(8)
+                        .toList();
+                    break;
+                  }
                 }
+                
+                // Si tenemos resultados en caché, mostrarlos y buscar más en background
+                if (cachedResults != null && cachedResults.isNotEmpty) {
+                  // Disparar búsqueda en background sin esperar
+                  _debouncedFetchTags(lastPart);
+                  return cachedResults.map((t) => {'type': 'tag', 'value': t}).toList();
+                }
+                
+                // 3. BUSCAR EN API - Solo si no hay nada en caché
+                // Usar debounce corto (100ms) para evitar spam
+                _debounceTimer?.cancel();
+                
+                final completer = Completer<List<Map<String, dynamic>>>();
+                final requestId = ++_pendingRequestId;
+                
+                _debounceTimer = Timer(const Duration(milliseconds: 100), () async {
+                  if (requestId != _pendingRequestId) {
+                    completer.complete([]);
+                    return;
+                  }
+                  
+                  try {
+                    final tags = await ApiService().fetchTags(lastPart);
+                    if (requestId == _pendingRequestId && tags.isNotEmpty) {
+                      _suggestionCache[lastPart] = tags;
+                    }
+                    completer.complete(tags.take(8).map((t) => {'type': 'tag', 'value': t}).toList());
+                  } catch (e) {
+                    completer.complete([]);
+                  }
+                });
+                
+                return completer.future;
               },
               displayStringForOption: (option) => option['value'] as String,
               onSelected: (Map<String, dynamic> selection) {
@@ -1311,12 +1390,13 @@ class _HomeViewState extends State<HomeView> {
                 final type = selection['type'] as String;
                 
                 if (type == 'history') {
-                  // Para historial, reemplazar todo y buscar
+                  // Para historial, reemplazar todo, buscar y cerrar teclado
                   _searchController.text = value;
                   _lastInputText = value;
                   _performSearch(value);
+                  FocusScope.of(context).unfocus(); // Cerrar teclado
                 } else {
-                  // Para tags, agregar al texto actual
+                  // Para tags, agregar al texto actual (no cerrar teclado para seguir escribiendo)
                   final text = _lastInputText;
                   final parts = text.split(' ');
                   if (parts.isNotEmpty) {
@@ -1346,8 +1426,10 @@ class _HomeViewState extends State<HomeView> {
                     _lastInputText = value;
                   },
                   onSubmitted: (value) {
-                     _performSearch(value);
-                     onFieldSubmitted();
+                    // Solo ejecutar búsqueda con el valor actual
+                    // NO llamar onFieldSubmitted() para evitar auto-selección del historial
+                    _performSearch(value);
+                    focusNode.unfocus();
                   },
                   textInputAction: TextInputAction.search,
                 );
@@ -1448,8 +1530,20 @@ class _HomeViewState extends State<HomeView> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.search),
-            onPressed: () => _performSearch(_searchController.text),
+            icon: Icon(_hasSearchText ? Icons.close : Icons.search),
+            onPressed: () {
+              if (_hasSearchText) {
+                // Limpiar el texto
+                _searchController.clear();
+                _lastInputText = '';
+                setState(() {
+                  _hasSearchText = false;
+                });
+              } else {
+                // Ejecutar búsqueda
+                _performSearch(_searchController.text);
+              }
+            },
           ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.menu),
@@ -1527,6 +1621,12 @@ class _HomeViewState extends State<HomeView> {
             children: [
               PageView.builder(
                 controller: _pageController,
+                // Física de página con mayor sensibilidad (menos recorrido para cambiar)
+                physics: const _SensitivePageScrollPhysics(),
+                // Permitir que se construyan páginas adyacentes para transición suave
+                allowImplicitScrolling: true,
+                // Usar PageScrollPhysics implícito para mejor snap
+                padEnds: false,
                 onPageChanged: (index) {
                   _dismissSuggestions();
                   setState(() => _currentPage = index + 1);
@@ -1579,15 +1679,18 @@ class _HomeViewState extends State<HomeView> {
           ),
           AnimatedPositioned(
             duration: const Duration(milliseconds: 300),
-            bottom: _isBottomBarVisible ? 0 : -80,
+            bottom: _isBottomBarVisible ? 0 : -120,
             left: 0,
             right: 0,
-            child: Container(
-              height: 60,
-              color: Theme.of(context).colorScheme.surface.withOpacity(0.9),
-              child: _isSelectionMode 
-                ? _buildSelectionBar()
-                : Row(
+            child: SafeArea(
+              top: false,
+              child: Container(
+                height: 60,
+                margin: const EdgeInsets.only(bottom: 8),
+                color: Theme.of(context).colorScheme.surface.withOpacity(0.9),
+                child: _isSelectionMode 
+                  ? _buildSelectionBar()
+                  : Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
                   InkWell(
@@ -1656,6 +1759,7 @@ class _HomeViewState extends State<HomeView> {
                   ),
                 ],
               ),
+              ),
             ),
           ),
         ],
@@ -1663,5 +1767,41 @@ class _HomeViewState extends State<HomeView> {
         ),
       ),
     );
+  }
+}
+
+// ===========================================================================
+// SENSITIVE PAGE SCROLL PHYSICS
+// ===========================================================================
+/// Física de página personalizada con mayor sensibilidad
+/// Requiere menos recorrido del dedo para cambiar de página
+class _SensitivePageScrollPhysics extends PageScrollPhysics {
+  const _SensitivePageScrollPhysics({super.parent});
+
+  @override
+  _SensitivePageScrollPhysics applyTo(ScrollPhysics? ancestor) {
+    return _SensitivePageScrollPhysics(parent: buildParent(ancestor));
+  }
+
+  /// Reduce el umbral de velocidad mínima para el snap
+  /// Valor más bajo = más sensible
+  @override
+  double get minFlingVelocity => 50.0; // Default es ~365
+
+  /// Reduce la distancia mínima de arrastre para activar el cambio de página
+  @override
+  double get dragStartDistanceMotionThreshold => 3.0; // Default es ~3.5
+
+  /// Aumenta la sensibilidad al momentum
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position, 
+    double velocity,
+  ) {
+    // Si hay algo de velocidad, amplificarla para que sea más fácil cambiar de página
+    if (velocity.abs() > 20) {
+      velocity = velocity * 1.5;
+    }
+    return super.createBallisticSimulation(position, velocity);
   }
 }

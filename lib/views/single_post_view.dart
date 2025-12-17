@@ -91,6 +91,16 @@ class _SinglePostViewState extends State<SinglePostView> {
   /// Currently displayed image URL (for quality switching)
   String? _currentImageUrl;
 
+  // ===========================================================================
+  // NAVIGATION STATE (prevents multiple taps)
+  // ===========================================================================
+  
+  /// Flag to prevent multiple navigation calls while loading
+  bool _isNavigating = false;
+  
+  /// Post ID currently being loaded (for showing loading indicator)
+  int? _loadingPostId;
+
   @override
   void initState() {
     super.initState();
@@ -438,64 +448,83 @@ class _SinglePostViewState extends State<SinglePostView> {
     );
   }
 
+  /// Builds the parent post section with loading indicator
   Widget _buildParentSection() {
-    return InkWell(
-      onTap: () => _navigateToPost(widget.post.relationships.parentId!),
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.all(4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(6),
+    final parentId = widget.post.relationships.parentId!;
+    
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: _isNavigating ? null : () => _navigateToPost(parentId),
+        borderRadius: BorderRadius.circular(8),
+        splashColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.3),
+        highlightColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.1),
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Icon(
+                      Icons.arrow_upward_rounded,
+                      size: 14,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
                   ),
-                  child: Icon(
-                    Icons.arrow_upward_rounded,
-                    size: 14,
-                    color: Theme.of(context).colorScheme.primary,
+                  const SizedBox(width: 6),
+                  Text(
+                    languageProvider.translate('parent'),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      letterSpacing: 0.2,
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  languageProvider.translate('parent'),
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                    letterSpacing: 0.2,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(8),
+                ],
               ),
-              child: Text(
-                '#${widget.post.relationships.parentId}',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: Theme.of(context).colorScheme.onPrimaryContainer,
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(8),
                 ),
+                child: _loadingPostId == parentId
+                    ? SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Theme.of(context).colorScheme.onPrimaryContainer,
+                        ),
+                      )
+                    : Text(
+                        '#$parentId',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: Theme.of(context).colorScheme.onPrimaryContainer,
+                        ),
+                      ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
+  /// Builds the children posts section with expandable list
+  /// Builds the children posts section with loading indicators and expandable list
   Widget _buildChildrenSection() {
     final children = widget.post.relationships.children;
     
@@ -535,43 +564,129 @@ class _SinglePostViewState extends State<SinglePostView> {
           runSpacing: 6,
           alignment: WrapAlignment.center,
           children: children.take(5).map((childId) {
-            return InkWell(
-              onTap: () => _navigateToPost(childId),
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  '#$childId',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: Theme.of(context).colorScheme.onSecondaryContainer,
+            final isLoading = _loadingPostId == childId;
+            return Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: _isNavigating ? null : () => _navigateToPost(childId),
+                borderRadius: BorderRadius.circular(8),
+                splashColor: Theme.of(context).colorScheme.secondary.withValues(alpha: 0.3),
+                highlightColor: Theme.of(context).colorScheme.secondary.withValues(alpha: 0.1),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(8),
                   ),
+                  child: isLoading
+                      ? SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Theme.of(context).colorScheme.onSecondaryContainer,
+                          ),
+                        )
+                      : Text(
+                          '#$childId',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: Theme.of(context).colorScheme.onSecondaryContainer,
+                          ),
+                        ),
                 ),
               ),
             );
           }).toList(),
         ),
+        // Interactive "+N more" button
         if (children.length > 5)
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              '+${children.length - 5} ${languageProvider.translate('more')}',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: _isNavigating ? null : () => _showAllChildrenDialog(children),
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Text(
+                    '+${children.length - 5} ${languageProvider.translate('more')}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Theme.of(context).colorScheme.primary,
+                      decoration: TextDecoration.underline,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
       ],
     );
   }
+  
+  /// Shows a dialog with all children posts
+  void _showAllChildrenDialog(List<int> children) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.arrow_downward_rounded, color: Theme.of(context).colorScheme.secondary),
+            const SizedBox(width: 8),
+            Text('${languageProvider.translate('children')} (${children.length})'),
+          ],
+        ),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: children.map((childId) {
+                return Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () {
+                      Navigator.pop(context);
+                      _navigateToPost(childId);
+                    },
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.secondaryContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '#$childId',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: Theme.of(context).colorScheme.onSecondaryContainer,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(languageProvider.translate('close')),
+          ),
+        ],
+      ),
+    );
+  }
 
+  /// Builds the pools section with expandable list
   Widget _buildPoolsSection() {
     final pools = widget.post.pools;
     
@@ -611,70 +726,169 @@ class _SinglePostViewState extends State<SinglePostView> {
           runSpacing: 6,
           alignment: WrapAlignment.end,
           children: pools.take(3).map((poolId) {
-            return InkWell(
-              onTap: () => _navigateToPool(poolId),
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.tertiaryContainer,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  '#$poolId',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: Theme.of(context).colorScheme.onTertiaryContainer,
+            return Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: _isNavigating ? null : () => _navigateToPool(poolId),
+                borderRadius: BorderRadius.circular(8),
+                splashColor: Theme.of(context).colorScheme.tertiary.withValues(alpha: 0.3),
+                highlightColor: Theme.of(context).colorScheme.tertiary.withValues(alpha: 0.1),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.tertiaryContainer,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    '#$poolId',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: Theme.of(context).colorScheme.onTertiaryContainer,
+                    ),
                   ),
                 ),
               ),
             );
           }).toList(),
         ),
+        // Interactive "+N more" button for pools
         if (pools.length > 3)
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              '+${pools.length - 3} ${languageProvider.translate('more')}',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: _isNavigating ? null : () => _showAllPoolsDialog(pools),
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Text(
+                    '+${pools.length - 3} ${languageProvider.translate('more')}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Theme.of(context).colorScheme.primary,
+                      decoration: TextDecoration.underline,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
       ],
     );
   }
+  
+  /// Shows a dialog with all pools
+  void _showAllPoolsDialog(List<int> pools) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.collections_bookmark_rounded, color: Theme.of(context).colorScheme.tertiary),
+            const SizedBox(width: 8),
+            Text('${languageProvider.translate('pools')} (${pools.length})'),
+          ],
+        ),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: pools.map((poolId) {
+                return Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () {
+                      Navigator.pop(context);
+                      _navigateToPool(poolId);
+                    },
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.tertiaryContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '#$poolId',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: Theme.of(context).colorScheme.onTertiaryContainer,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(languageProvider.translate('close')),
+          ),
+        ],
+      ),
+    );
+  }
 
+  /// Navigates to a specific post by ID with loading indicator and debounce
   void _navigateToPost(int postId) async {
+    // Prevent multiple taps
+    if (_isNavigating) return;
+    
     // If callback provided, use it (for navigation within same view)
     if (widget.onNavigateToPost != null) {
       widget.onNavigateToPost!(postId);
       return;
     }
     
-    // Otherwise fetch the post and navigate
-    final apiService = ApiService();
-    final post = await apiService.fetchPost(postId);
+    // Set loading state
+    setState(() {
+      _isNavigating = true;
+      _loadingPostId = postId;
+    });
     
-    if (post != null && mounted) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => PostDetailView(
-            initialPosts: [post],
-            initialIndex: 0,
-            initialPage: 1,
-            currentSearch: 'id:$postId',
+    try {
+      // Fetch the post from API
+      final apiService = ApiService();
+      final post = await apiService.fetchPost(postId);
+      
+      if (post != null && mounted) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => PostDetailView(
+              initialPosts: [post],
+              initialIndex: 0,
+              initialPage: 1,
+              currentSearch: 'id:$postId',
+            ),
           ),
-        ),
-      );
+        );
+      }
+    } finally {
+      // Reset loading state
+      if (mounted) {
+        setState(() {
+          _isNavigating = false;
+          _loadingPostId = null;
+        });
+      }
     }
   }
 
+  /// Navigates to a pool view with debounce protection
   void _navigateToPool(int poolId) {
+    // Prevent multiple taps
+    if (_isNavigating) return;
+    
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -828,9 +1042,10 @@ class _SinglePostViewState extends State<SinglePostView> {
           Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Theme.of(context).colorScheme.onSurface.withOpacity(0.7))),
           const SizedBox(height: 4),
           ...tags.map((tag) => GestureDetector(
+            behavior: HitTestBehavior.opaque, // Hace que toda el área sea táctil
             onTapDown: (details) => _showTagMenu(context, details.globalPosition, tag),
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2.0),
+              padding: const EdgeInsets.symmetric(vertical: 6.0, horizontal: 4.0),
               child: Text(tag, style: TextStyle(color: displayColor, fontSize: 13)),
             ),
           )),

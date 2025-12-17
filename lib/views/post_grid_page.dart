@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import '../models/post.dart';
-import '../services/api_service.dart';
-import '../services/grid_customization_service.dart';
+import '../services/post_cache_service.dart';
 import 'post_detail_view.dart';
 
 import '../main.dart'; // Access settingsProvider, gridCustomizationService, adsService
@@ -41,12 +41,21 @@ class PostGridPage extends StatefulWidget {
 }
 
 class _PostGridPageState extends State<PostGridPage> with AutomaticKeepAliveClientMixin {
-  final ApiService _apiService = ApiService();
+  final PostCacheService _cacheService = PostCacheService();
   late Future<List<Post>> _postsFuture;
+  
+  /// Flag to prevent multiple simultaneous loads
+  bool _isLoading = false;
+  
+  /// Track settings that require post reload vs just UI refresh
+  int _lastPostsPerPage = 0;
+  bool _lastHideViewedPosts = false;
 
   @override
   void initState() {
     super.initState();
+    _lastPostsPerPage = gridCustomizationService.postsPerPage;
+    _lastHideViewedPosts = gridCustomizationService.hideViewedPosts;
     gridCustomizationService.addListener(_onGridSettingsChanged);
     _loadPosts();
   }
@@ -58,10 +67,21 @@ class _PostGridPageState extends State<PostGridPage> with AutomaticKeepAliveClie
   }
 
   void _onGridSettingsChanged() {
-    if (mounted) {
+    if (!mounted) return;
+    
+    // Check if we need to reload posts (only for settings that affect data)
+    final needsReload = _lastPostsPerPage != gridCustomizationService.postsPerPage ||
+                        _lastHideViewedPosts != gridCustomizationService.hideViewedPosts;
+    
+    if (needsReload) {
+      _lastPostsPerPage = gridCustomizationService.postsPerPage;
+      _lastHideViewedPosts = gridCustomizationService.hideViewedPosts;
       setState(() {
         _loadPosts();
       });
+    } else {
+      // Just refresh UI for visual-only changes (like grid size, aspect ratio, etc.)
+      setState(() {});
     }
   }
 
@@ -77,24 +97,21 @@ class _PostGridPageState extends State<PostGridPage> with AutomaticKeepAliveClie
   }
 
   void _loadPosts() {
-    final combinedTags = '${widget.tags} ${widget.filters}'.trim();
+    if (_isLoading) return;
+    _isLoading = true;
+    
     final limit = gridCustomizationService.postsPerPage;
-    _postsFuture = _apiService.fetchPosts(page: widget.page, tags: combinedTags, limit: limit).then((posts) {
-      // Client-side sorting
-      switch (widget.sortOrder) {
-        case 0: // Newest (ID Descending)
-          posts.sort((a, b) => b.id.compareTo(a.id));
-          break;
-        case 1: // Oldest (ID Ascending)
-          posts.sort((a, b) => a.id.compareTo(b.id));
-          break;
-        case 2: // Score (Total Descending)
-          posts.sort((a, b) => b.score.total.compareTo(a.score.total));
-          break;
-        case 3: // Favorites (FavCount Descending)
-          posts.sort((a, b) => b.favCount.compareTo(a.favCount));
-          break;
-      }
+    
+    // Use cache service with prefetching
+    _postsFuture = _cacheService.getPosts(
+      page: widget.page,
+      tags: widget.tags,
+      filters: widget.filters,
+      sortOrder: widget.sortOrder,
+      limit: limit,
+      prefetch: true, // Enable prefetching of adjacent pages
+    ).then((posts) {
+      _isLoading = false;
       
       // Filter viewed posts if hideViewedPosts is enabled
       if (gridCustomizationService.hideViewedPosts) {
@@ -105,10 +122,19 @@ class _PostGridPageState extends State<PostGridPage> with AutomaticKeepAliveClie
       widget.onPostsLoaded?.call(posts);
       
       return posts;
+    }).catchError((e) {
+      _isLoading = false;
+      throw e;
     });
   }
 
   Future<void> _handleRefresh() async {
+    // Invalidate cache for this search to force fresh data
+    _cacheService.invalidateSearch(
+      tags: widget.tags,
+      filters: widget.filters,
+      sortOrder: widget.sortOrder,
+    );
     setState(() {
       _loadPosts();
     });
@@ -120,7 +146,6 @@ class _PostGridPageState extends State<PostGridPage> with AutomaticKeepAliveClie
 
   Widget _buildPostItem(Post post, int index, List<Post> posts) {
     final isViewed = gridCustomizationService.isPostViewed(post.id);
-    final aspectRatio = gridCustomizationService.getAspectRatio();
     final isSelected = widget.selectedPostIds.contains(post.id);
     
     return GestureDetector(
@@ -167,52 +192,48 @@ class _PostGridPageState extends State<PostGridPage> with AutomaticKeepAliveClie
       onLongPress: () {
         widget.onLongPress?.call(post);
       },
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Builder(
-            builder: (context) {
-              String? url = post.preview.url;
-              if (settingsProvider.thumbnailQuality == 'medium' && post.sample.has && post.sample.url != null) {
-                url = post.sample.url;
-              }
-              
-              // Handle GIF playback
-              if (gridCustomizationService.playGifs && post.file.ext == 'gif' && post.file.url != null) {
-                url = post.file.url;
-              }
-              
-              if (url == null) {
-                 return Container(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest.withOpacity(0.9),
-                  child: Center(child: Text("Deleted", style: TextStyle(color: Theme.of(context).colorScheme.onSurface))),
-                );
-              }
+      child: RepaintBoundary(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Builder(
+              builder: (context) {
+                String? url = post.preview.url;
+                if (settingsProvider.thumbnailQuality == 'medium' && post.sample.has && post.sample.url != null) {
+                  url = post.sample.url;
+                }
+                
+                // Handle GIF playback
+                if (gridCustomizationService.playGifs && post.file.ext == 'gif' && post.file.url != null) {
+                  url = post.file.url;
+                }
+                
+                if (url == null) {
+                   return Container(
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest.withOpacity(0.9),
+                    child: Center(child: Text("Deleted", style: TextStyle(color: Theme.of(context).colorScheme.onSurface))),
+                  );
+                }
 
-              return Image.network(
-                  url,
+                // Use CachedNetworkImage for better performance and disk caching
+                return CachedNetworkImage(
+                  imageUrl: url,
                   fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) =>
-                      const Center(child: Icon(Icons.error)),
-                  loadingBuilder: (context, child, loadingProgress) {
-                    if (loadingProgress == null) return child;
-                    return Center(
-                      child: CircularProgressIndicator(
-                        value: loadingProgress.expectedTotalBytes != null
-                            ? loadingProgress.cumulativeBytesLoaded /
-                                loadingProgress.expectedTotalBytes!
-                            : null,
-                      ),
-                    );
-                  },
+                  fadeInDuration: const Duration(milliseconds: 150),
+                  fadeOutDuration: const Duration(milliseconds: 150),
+                  memCacheWidth: 300, // Limit memory cache size for thumbnails
+                  placeholder: (context, url) => Container(
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest.withOpacity(0.5),
+                  ),
+                  errorWidget: (context, url, error) => const Center(child: Icon(Icons.error)),
                 );
-            }
-          ),
-          // Darken viewed posts overlay
-          if (gridCustomizationService.darkenViewedPosts && isViewed)
-            Container(
-              color: Colors.black.withOpacity(0.5),
+              }
             ),
+            // Darken viewed posts overlay
+            if (gridCustomizationService.darkenViewedPosts && isViewed)
+              Container(
+                color: Colors.black.withOpacity(0.5),
+              ),
           // Statistics bar at bottom
           if (gridCustomizationService.showStatistics)
             Positioned(
@@ -248,12 +269,33 @@ class _PostGridPageState extends State<PostGridPage> with AutomaticKeepAliveClie
                 ),
               ),
             ),
-          // Video/GIF indicator
+          // Video indicator
           if (['webm', 'mp4'].contains(post.file.ext))
             const Positioned(
               top: 5,
               right: 5,
               child: Icon(Icons.play_circle_fill, color: Colors.white70, size: 20),
+            ),
+          // GIF indicator
+          if (post.file.ext == 'gif')
+            Positioned(
+              top: 5,
+              right: 5,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.black54,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: const Text(
+                  'GIF',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 9,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
             ),
           // New post icon
           if (gridCustomizationService.showNewPostIcon && _isNewPost(post))
@@ -328,6 +370,7 @@ class _PostGridPageState extends State<PostGridPage> with AutomaticKeepAliveClie
           ],
         ],
       ),
+    ),
     );
   }
 
@@ -383,8 +426,21 @@ class _PostGridPageState extends State<PostGridPage> with AutomaticKeepAliveClie
     return FutureBuilder<List<Post>>(
       future: _postsFuture,
       builder: (context, snapshot) {
+        // Mostrar indicador de carga sutil que no bloquea la UI
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
+          return Container(
+            color: Theme.of(context).scaffoldBackgroundColor,
+            child: const Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircularProgressIndicator(strokeWidth: 2),
+                  SizedBox(height: 16),
+                  Text('Loading...', style: TextStyle(fontSize: 12)),
+                ],
+              ),
+            ),
+          );
         } else if (snapshot.hasError) {
           return Center(child: Text('Error: ${snapshot.error}'));
         } else if (!snapshot.hasData || snapshot.data!.isEmpty) {
@@ -396,7 +452,14 @@ class _PostGridPageState extends State<PostGridPage> with AutomaticKeepAliveClie
         final aspectRatio = gridCustomizationService.getAspectRatio();
         
         Widget gridView = GridView.builder(
-          padding: const EdgeInsets.all(0),
+          padding: EdgeInsets.zero,
+          // Pre-build items off-screen for smoother scrolling
+          cacheExtent: 500,
+          // Física más responsiva para scroll vertical
+          physics: const BouncingScrollPhysics(decelerationRate: ScrollDecelerationRate.fast),
+          // Use addAutomaticKeepAlives for better performance
+          addAutomaticKeepAlives: true,
+          addRepaintBoundaries: true,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: crossAxisCount,
             childAspectRatio: aspectRatio,

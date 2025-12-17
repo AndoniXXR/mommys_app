@@ -39,6 +39,12 @@ class ApiService {
   
   /// User-Agent header required by e621 API (must identify your app)
   static const String _userAgent = 'App621/0.0.1 (by Loona on e621)';
+  
+  // Cached configuration for fast autocomplete
+  static String? _cachedBaseUrl;
+  static Map<String, String>? _cachedHeaders;
+  static DateTime? _cacheTime;
+  static const _cacheValidDuration = Duration(minutes: 5);
 
   // ===========================================================================
   // PRIVATE HELPER METHODS
@@ -145,13 +151,13 @@ class ApiService {
   Future<List<String>> fetchTags(String query) async {
     if (query.isEmpty) return [];
     
-    // Search for tags starting with the query
-    final baseUrl = await _getBaseUrl();
-    final uri = Uri.parse('$baseUrl/tags.json?search[name_matches]=$query*&search[order]=count&limit=10');
-    final headers = await _getHeaders();
+    // Use cached config for speed
+    await _ensureCachedConfig();
+    
+    final uri = Uri.parse('$_cachedBaseUrl/tags.json?search[name_matches]=$query*&search[order]=count&limit=10');
 
     try {
-      final response = await http.get(uri, headers: headers);
+      final response = await http.get(uri, headers: _cachedHeaders);
 
       if (response.statusCode == 200) {
         final List<dynamic> data = json.decode(response.body);
@@ -159,9 +165,30 @@ class ApiService {
       }
     } catch (e) {
       // Fail silently for autocomplete
-      print('Error fetching tags: $e');
     }
     return [];
+  }
+  
+  /// Pre-cache configuration for fast API calls
+  Future<void> _ensureCachedConfig() async {
+    final now = DateTime.now();
+    if (_cachedBaseUrl != null && 
+        _cachedHeaders != null && 
+        _cacheTime != null &&
+        now.difference(_cacheTime!) < _cacheValidDuration) {
+      return;
+    }
+    
+    _cachedBaseUrl = await _getBaseUrl();
+    _cachedHeaders = await _getHeaders();
+    _cacheTime = now;
+  }
+  
+  /// Invalidate config cache (call after login/logout or settings change)
+  static void invalidateConfigCache() {
+    _cachedBaseUrl = null;
+    _cachedHeaders = null;
+    _cacheTime = null;
   }
 
   Future<List<Comment>> fetchComments(int postId) async {
